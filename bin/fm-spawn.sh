@@ -138,6 +138,11 @@
 #   origin, resolves the current remote default branch, and resets to its tip.
 #   An unreachable origin, unresolved default branch, or non-clean worktree
 #   refuses the spawn rather than risking a PR based on stale history.
+#   When that fresh worktree is an Nx workspace exposing the
+#   workspace:worktree-setup target, the setup target runs before the agent
+#   launch with per-worktree NX_WORKSPACE_DATA_DIRECTORY and NX_CACHE_DIRECTORY
+#   values; a relaunch does not rerun setup over existing work, but it receives
+#   the same fresh environment values on its launch command.
 # Batch dispatch: pass one or more `id=repo` pairs instead of a single <id> <project>, e.g.
 #     fm-spawn.sh fix-a-k3=projects/foo add-b-q7=projects/bar [--scout]
 #   Each pair re-execs this script in single-task mode, so the single path stays the only
@@ -1769,6 +1774,35 @@ freshen_spawn_worktree_base() {  # <worktree>
   fi
 }
 
+nx_worktree_setup_target_present() {  # <worktree>
+  local worktree=$1 project
+  [ -f "$worktree/nx.json" ] || return 1
+  project=$(
+    cd "$worktree" &&
+      NX_WORKSPACE_DATA_DIRECTORY="$PWD/.nx/workspace-data" \
+      NX_CACHE_DIRECTORY="$PWD/.nx/cache" \
+      npx --no-install nx show project workspace --json 2>/dev/null
+  ) || return 1
+  printf '%s\n' "$project" | grep -Eq '"worktree-setup"[[:space:]]*:'
+}
+
+run_nx_worktree_setup() {  # <worktree>
+  local worktree=$1
+  [ "$RELAUNCH" -eq 0 ] || return 0
+  [ "$KIND" != secondmate ] || return 0
+  nx_worktree_setup_target_present "$worktree" || return 0
+  echo "running Nx worktree setup in '$worktree'" >&2
+  if ! (
+    cd "$worktree" &&
+      NX_WORKSPACE_DATA_DIRECTORY="$PWD/.nx/workspace-data" \
+      NX_CACHE_DIRECTORY="$PWD/.nx/cache" \
+      npx --no-install nx run workspace:worktree-setup
+  ); then
+    echo "error: Nx worktree setup failed in '$worktree'; refusing to launch $ID" >&2
+    return 1
+  fi
+}
+
 herdr_projection_meta_field_exact() {  # <meta> <key>
   local meta=$1 key=$2 count
   [ -f "$meta" ] && [ ! -L "$meta" ] || return 1
@@ -2262,6 +2296,7 @@ elif [ "$KIND" != secondmate ] && [ "$BACKEND" != orca ]; then
 fi
 if [ "$RELAUNCH" -eq 0 ] && [ "$KIND" != secondmate ]; then
   freshen_spawn_worktree_base "$WT" || exit 1
+  run_nx_worktree_setup "$WT" || exit 1
 fi
 
 # Per-task temp root: /tmp/fm-<id>/ with Go's build temp nested at gotmp/. Go won't
@@ -2727,6 +2762,11 @@ case "$HARNESS" in
   cursor) LAUNCH=${LAUNCH//__CURSORBIN__/"$(shell_quote "$CURSOR_BIN")"} ;;
 esac
 LAUNCH=${LAUNCH//__WORKTREE__/$sq_worktree}
+if [ "$KIND" != secondmate ]; then
+  sq_nx_workspace_data=$(shell_quote "$WT/.nx/workspace-data")
+  sq_nx_cache=$(shell_quote "$WT/.nx/cache")
+  LAUNCH="NX_WORKSPACE_DATA_DIRECTORY=$sq_nx_workspace_data NX_CACHE_DIRECTORY=$sq_nx_cache $LAUNCH"
+fi
 case "$HARNESS" in
   claude|codex|opencode|pi|pi-signed|grok|kimi|muse)
     LAUNCH="env -u CURSOR_AGENT -u CURSOR_INVOKED_AS $LAUNCH"
