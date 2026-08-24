@@ -80,6 +80,14 @@ case "$*" in
 esac
 SH
   chmod +x "$fakebin/npx"
+  cat > "$fakebin/npm" <<'SH'
+#!/usr/bin/env bash
+set -u
+printf '%s\n' "npm $*" >> "${FM_FAKE_NX_LOG:?FM_FAKE_NX_LOG unset}"
+[ "$*" = "ci --offline" ] || exit 1
+mkdir -p node_modules
+SH
+  chmod +x "$fakebin/npm"
   fm_fake_exit0 "$fakebin" treehouse
   printf '%s\n' "$fakebin"
 }
@@ -109,8 +117,9 @@ make_settle_case() {
   if [ "$nx_fixture" = 1 ]; then
     mkdir -p "$proj/workspace"
     printf '%s\n' '{"targetDefaults":{}}' > "$proj/nx.json"
+    printf '%s\n' '{"name":"fixture","lockfileVersion":3,"packages":{}}' > "$proj/package-lock.json"
     printf '%s\n' '{"name":"workspace","targets":{"worktree-setup":{"executor":"nx:run-commands"}}}' > "$proj/workspace/project.json"
-    git -C "$proj" add nx.json workspace/project.json
+    git -C "$proj" add nx.json package-lock.json workspace/project.json
     git -C "$proj" -c user.name='Firstmate Tests' -c user.email='tests@example.invalid' commit -qm nx-fixture
     git -C "$proj" push -q origin HEAD
   fi
@@ -183,18 +192,23 @@ test_already_settled_pane_costs_one_confirm_sleep() {
 }
 
 test_nx_worktree_setup_runs_before_agent_and_sets_worktree_environment() {
-  local rec id out status
+  local rec id out status worktree_pwd npm_line show_line
   id=settle-nx-setup-z3
   rec=$(make_settle_case settle-nx-setup "$id" 0 1)
   read_settle_record "$rec"
+  worktree_pwd=$(cd "$WT_DIR" && printf '%s' "$PWD")
 
   out=$(run_settle_spawn "$id")
   status=$?
   expect_code 0 "$status" "Nx worktree setup spawn should succeed"
   assert_contains "$out" "running Nx worktree setup" "spawn did not report Nx worktree setup"
+  assert_grep "npm ci --offline" "$NX_LOG" "spawn did not install missing Nx dependencies offline"
   assert_grep "show project workspace --json" "$NX_LOG" "spawn did not inspect the Nx target"
   assert_grep "run workspace:worktree-setup" "$NX_LOG" "spawn did not run the Nx worktree setup target"
-  assert_grep "cwd=$WT_DIR data=$WT_DIR/.nx/workspace-data cache=$WT_DIR/.nx/cache" "$NX_ENV_LOG" \
+  npm_line=$(grep -n -m1 '^npm ci --offline$' "$NX_LOG" | cut -d: -f1)
+  show_line=$(grep -n -m1 'show project workspace --json' "$NX_LOG" | cut -d: -f1)
+  [ "$npm_line" -lt "$show_line" ] || fail "npm ci --offline did not precede the Nx target probe"
+  assert_grep "cwd=$worktree_pwd data=$worktree_pwd/.nx/workspace-data cache=$worktree_pwd/.nx/cache" "$NX_ENV_LOG" \
     "Nx setup did not receive fresh per-worktree environment variables"
   [ -f "$NX_MARKER" ] || fail "fake Nx setup did not run"
   assert_grep "NX_WORKSPACE_DATA_DIRECTORY='$WT_DIR/.nx/workspace-data'" "$TMUX_LOG" \

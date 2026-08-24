@@ -143,6 +143,8 @@
 #   launch with per-worktree NX_WORKSPACE_DATA_DIRECTORY and NX_CACHE_DIRECTORY
 #   values; a relaunch does not rerun setup over existing work, but it receives
 #   the same fresh environment values on its launch command.
+#   If that fresh Nx worktree has no node_modules directory, npm ci --offline
+#   runs before the Nx target probe and a failed install refuses the launch.
 # Batch dispatch: pass one or more `id=repo` pairs instead of a single <id> <project>, e.g.
 #     fm-spawn.sh fix-a-k3=projects/foo add-b-q7=projects/bar [--scout]
 #   Each pair re-execs this script in single-task mode, so the single path stays the only
@@ -1774,6 +1776,16 @@ freshen_spawn_worktree_base() {  # <worktree>
   fi
 }
 
+ensure_nx_worktree_dependencies() {  # <worktree>
+  local worktree=$1
+  [ -d "$worktree/node_modules" ] && return 0
+  echo "installing Nx worktree dependencies in '$worktree' with npm ci --offline" >&2
+  if ! (cd "$worktree" && npm ci --offline); then
+    echo "error: npm ci --offline failed in '$worktree'; refusing to launch $ID" >&2
+    return 1
+  fi
+}
+
 nx_worktree_setup_target_present() {  # <worktree>
   local worktree=$1 project
   [ -f "$worktree/nx.json" ] || return 1
@@ -1790,6 +1802,8 @@ run_nx_worktree_setup() {  # <worktree>
   local worktree=$1
   [ "$RELAUNCH" -eq 0 ] || return 0
   [ "$KIND" != secondmate ] || return 0
+  [ -f "$worktree/nx.json" ] || return 0
+  ensure_nx_worktree_dependencies "$worktree" || return 1
   nx_worktree_setup_target_present "$worktree" || return 0
   echo "running Nx worktree setup in '$worktree'" >&2
   if ! (
