@@ -1,0 +1,30 @@
+{
+  "permissions": {
+    "allow": [
+      "Shell(ps*)",
+      "Shell(bin/fm-crew-state.sh)",
+      "Shell(bin/fm-peek.sh)",
+      "Shell(bin/fm-watch-checkpoint.sh)",
+      "Shell(bin/fm-spawn.sh)",
+      "Shell(bin/fm-peek.sh)",
+      "Shell(bin/fm-send.sh)",
+      "Shell(bin/fm-crew-state.sh)",
+      "Shell(bin/fm-watch-checkpoint.sh)",
+      "Shell(bin/fm-watch-checkpoint.sh)",
+      "Shell(bin/fm-lock.sh", "status)",
+      "Shell(bin/fm-control.sh)",
+      "Shell(bin/fm-watch-checkpoint.sh)",
+      "Shell(bin/fm-teardown.sh)",
+      "Shell(bin/chrome-devtools-axi)",
+      "Shell(bin/chrome-devtools-axi)",
+      "Shell(bin/fm-session-start.sh)",
+      "Shell(bin/fm-procevent-lavish.sh)",
+      "Shell(bin/fm-procevent.sh)",
+      "Shell(bin/fm-wake-drain.sh)",
+      "Shell(bin/fm-harness.sh)"
+    ],
+    "deny": [
+      "Shell(Shell(rg:--pre*))"
+    ]
+  }
+}
